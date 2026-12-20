@@ -1,0 +1,809 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dawn Patrol — Canyon Rings</title>
+<style>
+  html,body{margin:0;padding:0;height:100%;background:#0b1026;overflow:hidden;
+    font-family:"Trebuchet MS","Segoe UI",Verdana,sans-serif;color:#fff}
+  #wrap{position:relative;width:100vw;height:100vh}
+  canvas{display:block;width:100%;height:100%}
+  .overlay{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;
+    justify-content:center;text-align:center;background:radial-gradient(ellipse at 50% 38%,rgba(10,14,40,.18),rgba(6,8,28,.62) 78%);
+    z-index:5;padding:20px;box-sizing:border-box}
+  .hidden{display:none!important}
+  h1{margin:0;font-size:clamp(44px,8vw,92px);letter-spacing:.14em;font-weight:900;
+    color:#ffe9b8;text-shadow:0 3px 0 #b3541e,0 8px 28px rgba(0,0,0,.65)}
+  .sub{margin:6px 0 4px;font-size:clamp(16px,2.4vw,26px);letter-spacing:.42em;color:#ffd27a;
+    text-transform:uppercase;text-shadow:0 2px 10px rgba(0,0,0,.7)}
+  .brief{max-width:640px;font-size:clamp(14px,1.7vw,18px);line-height:1.55;color:#eef3ff;
+    text-shadow:0 1px 8px rgba(0,0,0,.8);margin:14px 0 6px}
+  .keys{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin:14px 0 20px;max-width:760px}
+  .key{background:rgba(10,18,44,.72);border:1px solid rgba(255,210,122,.55);border-radius:10px;
+    padding:8px 13px;font-size:14px;color:#ffe9b8}
+  .key b{color:#fff}
+  button{cursor:pointer;border:0;border-radius:999px;padding:15px 46px;font-size:21px;font-weight:800;
+    letter-spacing:.12em;color:#2a1503;background:linear-gradient(180deg,#ffd98a,#f59e3c);
+    box-shadow:0 6px 0 #9a5514,0 14px 34px rgba(0,0,0,.55);transition:transform .08s}
+  button:hover{transform:translateY(-2px) scale(1.03)}
+  button:active{transform:translateY(3px);box-shadow:0 2px 0 #9a5514}
+  .stats{display:flex;gap:34px;margin:16px 0 22px}
+  .stat .n{font-size:44px;font-weight:900;color:#ffe9b8;text-shadow:0 3px 14px rgba(0,0,0,.7)}
+  .stat .l{font-size:13px;letter-spacing:.3em;color:#ffd27a;text-transform:uppercase}
+  #toast{position:absolute;left:50%;top:21%;transform:translateX(-50%);z-index:4;pointer-events:none;
+    font-size:clamp(26px,4.4vw,48px);font-weight:900;letter-spacing:.1em;color:#b8ffd9;
+    text-shadow:0 3px 0 #0c5c38,0 8px 26px rgba(0,0,0,.6);opacity:0;transition:opacity .25s}
+  #hint{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);z-index:4;pointer-events:none;
+    font-size:13px;white-space:nowrap;color:rgba(255,240,210,.92);background:rgba(8,12,34,.55);padding:6px 16px;border-radius:999px}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="sky"></canvas>
+  <div id="toast"></div>
+  <div id="hint" class="hidden">&#8592;&#8594; bank &middot; &#8593;&#8595; climb/dive &middot; SHIFT throttle &middot; SPACE boost &middot; mouse steers &middot; P pause &middot; M sound</div>
+
+  <div id="title" class="overlay">
+    <div class="sub">Canyon Rings</div>
+    <h1>DAWN PATROL</h1>
+    <p class="brief">Sunrise over Redwater Canyon. Thread your little scout plane through
+      <b>15 glowing rings</b> before the morning bell &mdash; mind the mesas, ride the thermals,
+      and bring her home in one piece.</p>
+    <div class="keys">
+      <span class="key"><b>&#8592; &#8594;</b> / <b>A D</b> bank</span>
+      <span class="key"><b>&#8593; &#8595;</b> / <b>W S</b> climb &amp; dive</span>
+      <span class="key"><b>SHIFT / CTRL</b> throttle</span>
+      <span class="key"><b>SPACE</b> boost</span>
+      <span class="key"><b>Mouse / touch</b> steer</span>
+      <span class="key"><b>P</b> pause</span><span class="key"><b>M</b> sound</span>
+    </div>
+    <button id="startbtn">TAKE OFF</button>
+  </div>
+
+  <div id="end" class="overlay hidden">
+    <div class="sub" id="endsub">Flight complete</div>
+    <h1 id="endtitle">HOME SAFE</h1>
+    <p class="brief" id="endbrief"></p>
+    <div class="stats">
+      <div class="stat"><div class="n" id="endscore">0</div><div class="l">Score</div></div>
+      <div class="stat"><div class="n" id="endrings">0/15</div><div class="l">Rings</div></div>
+      <div class="stat"><div class="n" id="endbest">0</div><div class="l">Best combo</div></div>
+    </div>
+    <button id="againbtn">FLY AGAIN</button>
+  </div>
+</div>
+
+<script>
+"use strict";
+/* Dawn Patrol — Canyon Rings.
+   A chase-view flight game in one file: pseudo-3D projection over a dawn
+   canyon, glowing target rings, mesa hazards, lit instruments and a full
+   HUD (altitude, airspeed, heading). No network, no assets, all drawn. */
+const cv = document.getElementById('sky'), ctx = cv.getContext('2d');
+let W = 1280, H = 800, DPR = 1;
+function resize(){
+  DPR = Math.min(2, window.devicePixelRatio || 1);
+  W = window.innerWidth; H = window.innerHeight;
+  cv.width = W * DPR; cv.height = H * DPR;
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+}
+window.addEventListener('resize', resize); resize();
+
+const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
+const lerp  = (a,b,t)=>a+(b-a)*t;
+function hash(n){ const s = Math.sin(n*127.1+311.7)*43758.5453; return s-Math.floor(s); }
+
+/* ---------- world layout: rings, mesas, clouds along the canyon ---------- */
+const COURSE_RINGS = 15, TIME_LIMIT = 100;
+function buildCourse(){
+  const rings=[], mesas=[], clouds=[], thermals=[];
+  let x=0, y=110;
+  for(let i=0;i<COURSE_RINGS;i++){
+    x = clamp(x + (hash(i*3+1)-0.5)*95, -58, 58);
+    y = clamp(y + (hash(i*5+2)-0.5)*95, 42, 196);
+    rings.push({x, y, z: 420 + i*430, r: 17, taken:false, missed:false, id:i});
+  }
+  for(let i=0;i<46;i++){
+    const side = hash(i*7+3) < 0.5 ? -1 : 1;
+    mesas.push({x: side*(46+hash(i*11)*95), z: 260+i*155+hash(i*13)*70,
+                w: 26+hash(i*17)*30, h: 55+hash(i*19)*120, seed:i});
+  }
+  for(let i=0;i<60;i++)
+    clouds.push({x:(hash(i*23)-0.5)*460, y:185+hash(i*29)*165, z:i*130+hash(i*31)*90,
+                 s:17+hash(i*37)*30, seed:i});
+  for(let i=0;i<8;i++)
+    thermals.push({x:(hash(i*41)-0.5)*110, z:700+i*760, r:26});
+  const flocks=[];
+  for(let i=0;i<10;i++)
+    flocks.push({x:(hash(i*43)-0.5)*220, y:90+hash(i*47)*110,
+                 z:500+i*640+hash(i*53)*200, dir:hash(i*59)>0.5?1:-1, seed:i});
+  return {rings, mesas, clouds, thermals, flocks, finishZ: 420+COURSE_RINGS*430};
+}
+
+/* ---------- game state ---------- */
+const G = {
+  mode:'title',            // title | flying | paused | won | lost
+  t:0, px:0, py:112, pz:0, vx:0, vy:0, roll:0, pitch:0,
+  throttle:0.62, speed:0, heading:0, hull:100, score:0,
+  ringsHit:0, combo:0, bestCombo:0, timeLeft:TIME_LIMIT,
+  shake:0, flash:0, course:buildCourse(), msg:'', msgT:0, endedWhy:'',
+  stagedBank:null, stagedPitch:0,
+};
+const keys = {};
+let pointer = null, soundOn = true, audio = null, engineOsc = null, engineGain = null;
+
+function resetFlight(){
+  G.px=0; G.py=112; G.pz=0; G.vx=0; G.vy=0; G.roll=0; G.pitch=0;
+  G.throttle=0.62; G.hull=100; G.score=0; G.ringsHit=0; G.combo=0;
+  G.bestCombo=0; G.timeLeft=TIME_LIMIT; G.shake=0; G.course=buildCourse();
+}
+function startFlight(){
+  resetFlight(); G.mode='flying';
+  document.getElementById('title').classList.add('hidden');
+  document.getElementById('end').classList.add('hidden');
+  document.getElementById('hint').classList.remove('hidden');
+  toast('THREAD THE RINGS!');
+  initAudio();
+}
+function endFlight(won, why){
+  G.mode = won ? 'won' : 'lost'; G.endedWhy = why;
+  if(won) G.score += Math.round(G.timeLeft)*15 + Math.round(G.hull)*5;
+  document.getElementById('endsub').textContent = won ? 'Course complete' : 'Flight over';
+  document.getElementById('endtitle').textContent = won ? 'HOME SAFE' : (why==='hull' ? 'DOWN IN THE CANYON' : 'THE BELL TOLLS');
+  document.getElementById('endbrief').textContent = won
+    ? 'Every ring threaded and the strip in sight. The canyon keeps your contrail a little longer.'
+    : why==='hull' ? 'The mesas were unforgiving today. Patch her up and try the dawn run again.'
+    : 'The morning bell rang with rings still glowing ahead. Faster next sortie, pilot.';
+  document.getElementById('endscore').textContent = G.score;
+  document.getElementById('endrings').textContent = G.ringsHit + '/' + COURSE_RINGS;
+  document.getElementById('endbest').textContent = 'x' + Math.max(1,G.bestCombo);
+  document.getElementById('end').classList.remove('hidden');
+  document.getElementById('hint').classList.add('hidden');
+  chime(won ? [523,659,784,1046] : [392,330,262], 0.16);
+}
+let toastTimer = 0;
+function toast(text){
+  const el = document.getElementById('toast');
+  el.textContent = text; el.style.opacity = 1;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(()=>{ el.style.opacity = 0; }, 1500);
+}
+
+/* ---------- sound: tiny WebAudio engine hum + chimes ---------- */
+function initAudio(){
+  if(audio || !soundOn) return;
+  try{
+    audio = new (window.AudioContext || window.webkitAudioContext)();
+    engineOsc = audio.createOscillator(); engineOsc.type='sawtooth';
+    const filt = audio.createBiquadFilter(); filt.type='lowpass'; filt.frequency.value=420;
+    engineGain = audio.createGain(); engineGain.gain.value=0.0;
+    engineOsc.connect(filt).connect(engineGain).connect(audio.destination);
+    engineOsc.start();
+  }catch(e){ audio = null; }
+}
+function chime(notes, step){
+  if(!audio || !soundOn) return;
+  notes.forEach((f,i)=>{
+    const o=audio.createOscillator(), g=audio.createGain();
+    o.type='sine'; o.frequency.value=f;
+    const t0=audio.currentTime + i*step;
+    g.gain.setValueAtTime(0.0001,t0);
+    g.gain.exponentialRampToValueAtTime(0.16,t0+0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001,t0+0.42);
+    o.connect(g).connect(audio.destination); o.start(t0); o.stop(t0+0.45);
+  });
+}
+function thud(){
+  if(!audio || !soundOn) return;
+  const o=audio.createOscillator(), g=audio.createGain();
+  o.type='triangle'; o.frequency.setValueAtTime(120,audio.currentTime);
+  o.frequency.exponentialRampToValueAtTime(42,audio.currentTime+0.3);
+  g.gain.setValueAtTime(0.3,audio.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.0001,audio.currentTime+0.35);
+  o.connect(g).connect(audio.destination); o.start(); o.stop(audio.currentTime+0.4);
+}
+
+/* ---------- input ---------- */
+window.addEventListener('keydown', e=>{
+  keys[e.code]=true;
+  if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Space'].includes(e.code)) e.preventDefault();
+  if(e.code==='Enter' && G.mode!=='flying' && G.mode!=='paused') startFlight();
+  if(e.code==='KeyP' && (G.mode==='flying'||G.mode==='paused'))
+    G.mode = G.mode==='flying' ? 'paused' : 'flying';
+  if(e.code==='KeyM'){ soundOn=!soundOn; if(engineGain) engineGain.gain.value=0;
+    toast(soundOn?'SOUND ON':'SOUND OFF'); }
+  if(e.code==='KeyR' && G.mode!=='title') startFlight();
+});
+window.addEventListener('keyup', e=>{ keys[e.code]=false; });
+cv.addEventListener('pointermove', e=>{ pointer={x:e.clientX/W, y:e.clientY/H}; });
+cv.addEventListener('pointerdown', e=>{ pointer={x:e.clientX/W, y:e.clientY/H, down:true}; });
+window.addEventListener('pointerup', ()=>{ if(pointer) pointer.down=false; });
+document.getElementById('startbtn').addEventListener('click', startFlight);
+document.getElementById('againbtn').addEventListener('click', startFlight);
+
+/* ---------- flight model ---------- */
+function step(dt){
+  G.t += dt;
+  const demo = (G.mode==='title' || G.mode==='won' || G.mode==='lost');
+  let bankIn=0, pitchIn=0;
+  if(G.mode==='flying'){
+    if(keys.ArrowLeft||keys.KeyA) bankIn-=1;
+    if(keys.ArrowRight||keys.KeyD) bankIn+=1;
+    if(keys.ArrowUp||keys.KeyW) pitchIn+=1;
+    if(keys.ArrowDown||keys.KeyS) pitchIn-=1;
+    if(pointer && (pointer.down || Math.abs(pointer.x-0.5)>0.06)){
+      bankIn += clamp((pointer.x-0.5)*2.6,-1,1);
+      pitchIn += clamp((0.46-pointer.y)*2.2,-1,1);
+    }
+    if(G.stagedBank!==null && bankIn===0 && pitchIn===0){
+      bankIn=G.stagedBank; pitchIn=G.stagedPitch;
+    }
+    if(keys.ShiftLeft||keys.ShiftRight) G.throttle=clamp(G.throttle+dt*0.55,0.15,1);
+    if(keys.ControlLeft||keys.ControlRight) G.throttle=clamp(G.throttle-dt*0.55,0.15,1);
+  } else if(demo){
+    bankIn = Math.sin(G.t*0.45)*0.55;
+    pitchIn = Math.sin(G.t*0.32+1.2)*0.35;
+    G.throttle = 0.62;
+  }
+  const boost = (G.mode==='flying' && keys.Space) ? 1.45 : 1;
+  G.roll  = lerp(G.roll,  clamp(bankIn,-1,1)*0.95, 1-Math.pow(0.0018,dt));
+  G.pitch = lerp(G.pitch, clamp(pitchIn,-1,1)*0.55, 1-Math.pow(0.0025,dt));
+  G.vx = lerp(G.vx, Math.sin(G.roll)*46, 1-Math.pow(0.01,dt));
+  G.vy = lerp(G.vy, G.pitch*38 - (0.5-G.throttle)*7, 1-Math.pow(0.01,dt));
+  G.speed = lerp(G.speed, (34 + G.throttle*58)*boost, 1-Math.pow(0.05,dt));
+  G.px = clamp(G.px + G.vx*dt, -96, 96);
+  G.py = clamp(G.py + G.vy*dt, 14, 238);
+  if(G.py<=14.5 && G.vy<0 && G.mode==='flying'){ scrape('TOO LOW!'); G.vy=6; }
+  G.pz += G.speed*dt;
+  G.heading = ((Math.round(G.vx*1.15)%360)+360)%360;
+  if(G.shake>0) G.shake=Math.max(0,G.shake-dt*2.2);
+  if(G.flash>0) G.flash=Math.max(0,G.flash-dt*2.6);
+  if(engineOsc && soundOn){
+    engineOsc.frequency.value = 52 + G.throttle*66 + (boost>1?16:0);
+    engineGain.gain.value = G.mode==='flying' ? 0.028+G.throttle*0.03 : 0.012;
+  }
+  if(G.mode!=='flying') return;
+  G.timeLeft -= dt;
+  if(G.timeLeft<=0){ G.timeLeft=0; endFlight(false,'time'); return; }
+  /* rings: crossing the ring plane decides hit, near-miss or miss */
+  for(const ring of G.course.rings){
+    if(ring.taken||ring.missed) continue;
+    if(G.pz >= ring.z){
+      const d = Math.hypot(G.px-ring.x, G.py-ring.y);
+      if(d <= ring.r){
+        ring.taken=true; G.ringsHit++; G.combo++;
+        G.bestCombo=Math.max(G.bestCombo,G.combo);
+        const gained = 100 + (G.combo-1)*40 + (d<ring.r*0.38?50:0);
+        G.score += gained; G.flash=1;
+        toast((d<ring.r*0.38?'DEAD CENTRE! +':'RING '+G.ringsHit+'/'+COURSE_RINGS+'  +')+gained);
+        chime([740,988,1318],0.07);
+        if(G.ringsHit>=COURSE_RINGS){ endFlight(true,'rings'); return; }
+      } else {
+        ring.missed=true; G.combo=0;
+        toast(d<ring.r*1.7 ? 'SO CLOSE — MISSED' : 'RING MISSED');
+        chime([330,262],0.12);
+      }
+    }
+  }
+  /* mesas bite */
+  for(const m of G.course.mesas){
+    if(Math.abs(G.pz-m.z)<7 && Math.abs(G.px-m.x)<m.w*0.52 && G.py<m.h){
+      G.px += (G.px<m.x?-1:1)*16; G.vx*=-0.4; scrape('MESA STRIKE!');
+    }
+  }
+  /* thermals lift, with a word to the pilot */
+  for(const th of G.course.thermals){
+    if(Math.abs(G.pz-th.z)<th.r && Math.abs(G.px-th.x)<th.r){
+      G.vy += 26*dt;
+      if(!th.told){ th.told=true; toast('THERMAL — RISING AIR'); }
+    }
+  }
+}
+function scrape(text){
+  if(G.shake>0.25) return;
+  G.hull -= 14; G.combo=0; G.shake=1; thud(); toast(text+'  HULL '+Math.max(0,Math.round(G.hull))+'%');
+  if(G.hull<=0){ G.hull=0; endFlight(false,'hull'); }
+}
+
+/* ---------- projection & scenery ---------- */
+const FOCAL = 540;
+function horizonY(){ return H*0.44 + G.pitch*H*0.16; }
+function project(wx, wy, wz){
+  const dz = wz - G.pz;
+  if(dz < 2) return null;
+  return { x: W/2 + (wx-G.px)*FOCAL/dz, y: horizonY() - (wy-G.py)*FOCAL/dz,
+           s: FOCAL/dz, dz };
+}
+function drawSky(){
+  const g = ctx.createLinearGradient(0,0,0,H);
+  g.addColorStop(0,'#1b2a6b'); g.addColorStop(0.34,'#4a4a9e');
+  g.addColorStop(0.52,'#c65d7b'); g.addColorStop(0.62,'#f59e5c');
+  g.addColorStop(0.68,'#ffd98a'); g.addColorStop(1,'#8a4a2b');
+  ctx.fillStyle=g; ctx.fillRect(0,0,W,H);
+  /* rising sun with halo, drifting with heading */
+  const sunX = W*0.70 - G.px*1.4, sunY = horizonY()-H*0.185;
+  const halo = ctx.createRadialGradient(sunX,sunY,8,sunX,sunY,H*0.42);
+  halo.addColorStop(0,'rgba(255,236,180,0.95)');
+  halo.addColorStop(0.16,'rgba(255,196,110,0.55)');
+  halo.addColorStop(1,'rgba(255,170,90,0)');
+  ctx.fillStyle=halo; ctx.fillRect(0,0,W,H);
+  ctx.fillStyle='#fff3cf';
+  ctx.beginPath(); ctx.arc(sunX,sunY,H*0.045,0,7); ctx.fill();
+  /* early stars fading near the zenith */
+  ctx.fillStyle='rgba(255,255,255,0.75)';
+  for(let i=0;i<70;i++){
+    const sx=hash(i*3)*W, sy=hash(i*7)*H*0.3;
+    ctx.globalAlpha=0.25+0.6*hash(i*11)*(0.6+0.4*Math.sin(G.t*2+i));
+    ctx.fillRect(sx,sy,2,2);
+  }
+  ctx.globalAlpha=1;
+}
+function ridge(baseY, amp, color, seed, par){
+  ctx.fillStyle=color; ctx.beginPath(); ctx.moveTo(-40,H);
+  const off = (G.px*par + G.pz*par*0.12) % 180;
+  for(let x=-40;x<=W+40;x+=36){
+    const i = Math.round((x+off)/36);
+    const y = baseY - (0.35+hash(seed+i*3)*0.85)*amp
+              - Math.sin((x+off)*0.008+seed)*amp*0.24;
+    ctx.lineTo(x,y);
+  }
+  ctx.lineTo(W+40,H); ctx.closePath(); ctx.fill();
+}
+function drawTerrain(){
+  ridge(horizonY()+6,  H*0.20, '#5b3a6e', 5, 0.55);
+  ridge(horizonY()+16, H*0.145,'#7c4453', 23, 1.05);
+  /* canyon floor: perspective strips of fields, river and the home strip */
+  const seg = 60, rows = 26;
+  for(let r=rows;r>=1;r--){
+    const zFar = G.pz + r*seg, zNear = G.pz + (r-1)*seg;
+    const iFar = Math.floor(zFar/seg), iNear = Math.floor(zNear/seg);
+    const yF = horizonY() + G.py*FOCAL/(r*seg);
+    const yN = horizonY() + G.py*FOCAL/Math.max(6,(r-1)*seg);
+    if(yN < horizonY()) continue;
+    const band = ((iFar%2)+2)%2;
+    const tones = ['#a8663a','#9c5a33','#b0713e','#95552f'];
+    ctx.fillStyle = tones[Math.abs(iFar)%4];
+    ctx.fillRect(0, Math.min(yF,H), W, Math.min(yN,H)-Math.min(yF,H)+2);
+    /* field patches sliding past on both banks */
+    for(const side of [-1,1]){
+      const fx = side*(70+hash(iFar*3+side)*130);
+      const a=project(fx,0,zFar), b=project(fx+side*95,0,zFar),
+            c=project(fx+side*95,0,zNear), d=project(fx,0,zNear);
+      if(a&&b&&c&&d){
+        ctx.fillStyle = hash(iFar+side*9)>0.5 ? 'rgba(122,146,62,0.85)' : 'rgba(196,146,64,0.85)';
+        ctx.beginPath(); ctx.moveTo(a.x,a.y); ctx.lineTo(b.x,b.y);
+        ctx.lineTo(c.x,c.y); ctx.lineTo(d.x,d.y); ctx.closePath(); ctx.fill();
+      }
+    }
+    /* the Redwater river, a bright ribbon down the canyon */
+    const riverX = Math.sin(zFar*0.0016)*34;
+    const r1=project(riverX-11,0,zFar), r2=project(riverX+11,0,zFar),
+          r3=project(Math.sin(zNear*0.0016)*34+11,0,zNear),
+          r4=project(Math.sin(zNear*0.0016)*34-11,0,zNear);
+    if(r1&&r2&&r3&&r4){
+      ctx.fillStyle='rgba(92,178,214,0.92)';
+      ctx.beginPath(); ctx.moveTo(r1.x,r1.y); ctx.lineTo(r2.x,r2.y);
+      ctx.lineTo(r3.x,r3.y); ctx.lineTo(r4.x,r4.y); ctx.closePath(); ctx.fill();
+    }
+    /* home airstrip near the start and the finish */
+    for(const stripZ of [180, G.course.finishZ+260]){
+      if(zNear<stripZ && zFar>=stripZ-420){
+        const s1=project(-13,0,Math.max(zFar,stripZ-420)), s2=project(13,0,Math.max(zFar,stripZ-420)),
+              s3=project(13,0,zNear), s4=project(-13,0,zNear);
+        if(s1&&s2&&s3&&s4 && zFar>stripZ-420){
+          ctx.fillStyle='#3c414d';
+          ctx.beginPath(); ctx.moveTo(s1.x,s1.y); ctx.lineTo(s2.x,s2.y);
+          ctx.lineTo(s3.x,s3.y); ctx.lineTo(s4.x,s4.y); ctx.closePath(); ctx.fill();
+          ctx.fillStyle='rgba(255,240,200,0.9)';
+          const m1=project(-1.1,0,zFar), m2=project(1.1,0,zFar),
+                m3=project(1.1,0,zNear), m4=project(-1.1,0,zNear);
+          if(m1&&m2&&m3&&m4 && band===0){
+            ctx.beginPath(); ctx.moveTo(m1.x,m1.y); ctx.lineTo(m2.x,m2.y);
+            ctx.lineTo(m3.x,m3.y); ctx.lineTo(m4.x,m4.y); ctx.closePath(); ctx.fill();
+          }
+        }
+      }
+    }
+    void iNear;
+  }
+}
+function drawMesasAndClouds(){
+  const items=[];
+  for(const m of G.course.mesas){ const dz=m.z-G.pz; if(dz>4&&dz<1500) items.push({dz,m}); }
+  items.sort((a,b)=>b.dz-a.dz);
+  for(const {m} of items){
+    const base=project(m.x,0,m.z), top=project(m.x,m.h,m.z);
+    if(!base||!top) continue;
+    const bw=m.w*base.s, tw=m.w*0.62*top.s;
+    const shade=0.72+hash(m.seed)*0.28;
+    ctx.fillStyle=`rgb(${Math.round(150*shade)},${Math.round(84*shade)},${Math.round(58*shade)})`;
+    ctx.beginPath();
+    ctx.moveTo(base.x-bw,base.y); ctx.lineTo(top.x-tw,top.y);
+    ctx.lineTo(top.x+tw,top.y); ctx.lineTo(base.x+bw,base.y);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle='rgba(255,205,150,0.5)';
+    ctx.beginPath();
+    ctx.moveTo(top.x-tw,top.y); ctx.lineTo(top.x+tw,top.y);
+    ctx.lineTo(top.x+tw*0.9,top.y+7*top.s); ctx.lineTo(top.x-tw*0.9,top.y+7*top.s);
+    ctx.closePath(); ctx.fill();
+    /* shaded east face so the mesa reads as rock, not a flat card */
+    ctx.fillStyle='rgba(70,32,26,0.38)';
+    ctx.beginPath();
+    ctx.moveTo(top.x,top.y); ctx.lineTo(top.x+tw,top.y);
+    ctx.lineTo(base.x+bw,base.y); ctx.lineTo(base.x,base.y);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle='rgba(90,40,30,0.35)';
+    for(let k=1;k<=3;k++){
+      const yy=lerp(top.y,base.y,k/4), ww=lerp(tw,bw,k/4);
+      ctx.fillRect(base.x-ww,yy,ww*2,Math.max(1,2.4*base.s));
+    }
+  }
+  for(const c of G.course.clouds){
+    const p=project(c.x,c.y,c.z); if(!p||p.dz>1700) continue;
+    const r=c.s*p.s; if(r<3) continue;
+    ctx.fillStyle='rgba(255,230,220,0.66)';
+    for(let k=0;k<5;k++){
+      const ox=(hash(c.seed*7+k)-0.5)*r*2.1, oy=(hash(c.seed*13+k)-0.5)*r*0.5;
+      ctx.beginPath();
+      ctx.ellipse(p.x+ox,p.y+oy,r*(0.55+hash(k+c.seed)*0.5),r*0.34,0,0,7);
+      ctx.fill();
+    }
+    ctx.fillStyle='rgba(214,130,140,0.35)';
+    ctx.beginPath(); ctx.ellipse(p.x,p.y+r*0.3,r*1.25,r*0.3,0,0,7); ctx.fill();
+  }
+}
+function drawRings(){
+  const sorted=[...G.course.rings].sort((a,b)=>b.z-a.z);
+  const next=G.course.rings.find(r=>!r.taken&&!r.missed);
+  for(const ring of sorted){
+    const p=project(ring.x,ring.y,ring.z); if(!p) continue;
+    const r=ring.r*p.s; if(r<2) continue;
+    const isNext = ring===next;
+    const pulse = 1+Math.sin(G.t*5)*0.035;
+    ctx.save();
+    ctx.shadowColor = ring.taken ? '#39e6a3' : ring.missed ? '#666' : '#ffd27a';
+    ctx.shadowBlur = isNext ? 34 : 16;
+    ctx.strokeStyle = ring.taken ? 'rgba(57,230,163,0.9)'
+      : ring.missed ? 'rgba(150,150,160,0.45)'
+      : isNext ? '#ffe9a8' : 'rgba(255,190,90,0.85)';
+    ctx.lineWidth = clamp(r*0.14,2,26);
+    ctx.beginPath(); ctx.arc(p.x,p.y,r*pulse,0,7); ctx.stroke();
+    ctx.shadowBlur=0;
+    ctx.strokeStyle='rgba(255,255,255,0.85)';
+    ctx.lineWidth=clamp(r*0.045,1,7);
+    ctx.setLineDash([r*0.32,r*0.2]); ctx.lineDashOffset=-G.t*r*0.7;
+    ctx.beginPath(); ctx.arc(p.x,p.y,r*pulse,0,7); ctx.stroke();
+    ctx.setLineDash([]);
+    /* beacon lights around the rim */
+    for(let k=0;k<8;k++){
+      const a=k/8*Math.PI*2 + G.t*0.8;
+      ctx.fillStyle = (Math.floor(G.t*3)+k)%2 ? '#fff6d8' : '#ffb84d';
+      ctx.beginPath();
+      ctx.arc(p.x+Math.cos(a)*r*pulse, p.y+Math.sin(a)*r*pulse, clamp(r*0.055,1.4,7),0,7);
+      ctx.fill();
+    }
+    if(isNext && p.dz>60){
+      ctx.fillStyle='rgba(255,240,205,0.95)';
+      ctx.font=`800 ${clamp(r*0.34,13,30)}px Trebuchet MS`;
+      ctx.textAlign='center';
+      ctx.fillText(Math.round(p.dz)+' m', p.x, p.y-r-16);
+    }
+    ctx.restore();
+  }
+  /* guide arrow toward the next ring */
+  if(next && G.mode==='flying'){
+    const p=project(next.x,next.y,next.z);
+    if(p){
+      const dx=p.x-W/2, dy=p.y-H*0.46, d=Math.hypot(dx,dy);
+      if(d>90){
+        const ax=W/2+dx/d*86, ay=H*0.46+dy/d*86, ang=Math.atan2(dy,dx);
+        ctx.save(); ctx.translate(ax,ay); ctx.rotate(ang);
+        ctx.fillStyle='rgba(255,217,138,0.95)';
+        ctx.beginPath(); ctx.moveTo(17,0); ctx.lineTo(-9,-10); ctx.lineTo(-3,0);
+        ctx.lineTo(-9,10); ctx.closePath(); ctx.fill(); ctx.restore();
+      }
+    }
+  }
+}
+
+function drawBirds(){
+  /* dawn flocks crossing the canyon, wings beating */
+  for(const f of G.course.flocks){
+    const drift = ((G.t*9*f.dir + f.seed*37) % 160) - 80;
+    for(let k=0;k<7;k++){
+      const bx=f.x+drift+(k%3-1)*13, by=f.y+Math.floor(k/3)*7+Math.sin(G.t*3+k)*1.6;
+      const p=project(bx,by,f.z+k*6);
+      if(!p||p.dz>900) continue;
+      const w=clamp(7*p.s,2,15), flap=Math.sin(G.t*11+k*1.7)*w*0.55;
+      ctx.strokeStyle='rgba(38,26,52,0.85)'; ctx.lineWidth=clamp(1.8*p.s,1,3.4);
+      ctx.lineCap='round';
+      ctx.beginPath();
+      ctx.moveTo(p.x-w,p.y-flap); ctx.quadraticCurveTo(p.x-w*0.4,p.y+2,p.x,p.y);
+      ctx.quadraticCurveTo(p.x+w*0.4,p.y+2,p.x+w,p.y-flap);
+      ctx.stroke();
+    }
+  }
+}
+
+/* ---------- the scout plane, chase view ---------- */
+function drawPlane(){
+  const bobY = Math.sin(G.t*7)*2.2;
+  const cx=W/2 + G.roll*W*0.045, cy=H*0.635 + bobY - G.pitch*H*0.05;
+  const s = clamp(H/800,0.72,1.25)*0.92;
+  ctx.save(); ctx.translate(cx,cy); ctx.rotate(G.roll*0.82); ctx.scale(s,s);
+  /* contrails from the wingtips */
+  ctx.strokeStyle='rgba(255,244,224,0.4)'; ctx.lineWidth=5; ctx.lineCap='round';
+  for(const side of [-1,1]){
+    ctx.beginPath(); ctx.moveTo(side*238,26);
+    ctx.quadraticCurveTo(side*268,86,side*252,168); ctx.stroke();
+  }
+  /* main wing with dawn stripes */
+  const wing=ctx.createLinearGradient(-250,0,250,0);
+  wing.addColorStop(0,'#274b8f'); wing.addColorStop(0.5,'#3f74c9'); wing.addColorStop(1,'#274b8f');
+  ctx.fillStyle=wing;
+  ctx.beginPath();
+  ctx.moveTo(-252,34); ctx.quadraticCurveTo(-258,8,-226,2);
+  ctx.lineTo(-46,-16); ctx.lineTo(46,-16); ctx.lineTo(226,2);
+  ctx.quadraticCurveTo(258,8,252,34); ctx.quadraticCurveTo(120,52,0,50);
+  ctx.quadraticCurveTo(-120,52,-252,34); ctx.closePath(); ctx.fill();
+  ctx.fillStyle='#f59e3c';
+  for(const side of [-1,1]){
+    ctx.beginPath();
+    ctx.moveTo(side*196,6); ctx.lineTo(side*238,12); ctx.lineTo(side*240,32);
+    ctx.lineTo(side*198,30); ctx.closePath(); ctx.fill();
+    ctx.fillStyle='#ffd98a';
+    ctx.beginPath(); ctx.arc(side*150,24,15,0,7); ctx.fill();
+    ctx.fillStyle='#274b8f';
+    ctx.beginPath(); ctx.arc(side*150,24,9,0,7); ctx.fill();
+    ctx.fillStyle='#f59e3c';
+  }
+  /* fuselage tapering to the nose, canopy glass catching the sun */
+  const body=ctx.createLinearGradient(0,-120,0,96);
+  body.addColorStop(0,'#dfe9f7'); body.addColorStop(0.55,'#9db8dd'); body.addColorStop(1,'#5d7cae');
+  ctx.fillStyle=body;
+  ctx.beginPath();
+  ctx.moveTo(0,-128);
+  ctx.quadraticCurveTo(30,-84,34,-18); ctx.quadraticCurveTo(36,48,20,92);
+  ctx.quadraticCurveTo(0,104,-20,92); ctx.quadraticCurveTo(-36,48,-34,-18);
+  ctx.quadraticCurveTo(-30,-84,0,-128); ctx.closePath(); ctx.fill();
+  ctx.fillStyle='#f59e3c'; ctx.fillRect(-34,58,68,11);
+  const glass=ctx.createLinearGradient(-20,-86,24,-8);
+  glass.addColorStop(0,'#bdeaff'); glass.addColorStop(0.5,'#2e6ea8'); glass.addColorStop(1,'#173d63');
+  ctx.fillStyle=glass;
+  ctx.beginPath(); ctx.ellipse(0,-44,21,44,0,0,7); ctx.fill();
+  ctx.fillStyle='rgba(255,255,255,0.75)';
+  ctx.beginPath(); ctx.ellipse(-8,-66,6,17,-0.35,0,7); ctx.fill();
+  /* tailplane and fin */
+  ctx.fillStyle='#2c559e';
+  ctx.beginPath();
+  ctx.moveTo(-96,96); ctx.lineTo(-20,80); ctx.lineTo(20,80); ctx.lineTo(96,96);
+  ctx.quadraticCurveTo(96,112,70,112); ctx.lineTo(-70,112);
+  ctx.quadraticCurveTo(-96,112,-96,96); ctx.closePath(); ctx.fill();
+  ctx.fillStyle='#f59e3c';
+  ctx.beginPath(); ctx.moveTo(-7,96); ctx.lineTo(0,58); ctx.lineTo(9,96);
+  ctx.closePath(); ctx.fill();
+  /* propeller blur at the nose */
+  ctx.strokeStyle='rgba(240,248,255,0.38)'; ctx.lineWidth=5;
+  ctx.beginPath(); ctx.ellipse(0,-130,50,9,0,0,7); ctx.stroke();
+  ctx.strokeStyle='rgba(240,248,255,0.2)';
+  ctx.beginPath(); ctx.ellipse(0,-130,34,6,0,0,7); ctx.stroke();
+  /* navigation lights: red port, green starboard, strobing tail */
+  const blink = (G.t%1)<0.12;
+  ctx.shadowBlur=18;
+  ctx.shadowColor='#ff4d4d'; ctx.fillStyle='#ff6b6b';
+  ctx.beginPath(); ctx.arc(-250,26,6,0,7); ctx.fill();
+  ctx.shadowColor='#39e6a3'; ctx.fillStyle='#5cffbe';
+  ctx.beginPath(); ctx.arc(250,26,6,0,7); ctx.fill();
+  if(blink){ ctx.shadowColor='#fff'; ctx.fillStyle='#fff';
+    ctx.beginPath(); ctx.arc(0,104,6,0,7); ctx.fill(); }
+  ctx.restore();
+  /* soft shadow racing over the canyon floor */
+  const sh=project(G.px,0,G.pz+120);
+  if(sh && G.py<190){
+    ctx.fillStyle=`rgba(40,16,8,${clamp(0.34-G.py/700,0.05,0.3)})`;
+    ctx.beginPath(); ctx.ellipse(sh.x,sh.y,120*sh.s*2.2,16*sh.s*2.2,0,0,7); ctx.fill();
+  }
+}
+
+/* ---------- HUD: compass, tapes, lit instruments ---------- */
+function panel(x,y,w,h){
+  ctx.fillStyle='rgba(8,14,36,0.62)';
+  ctx.strokeStyle='rgba(255,210,122,0.55)'; ctx.lineWidth=1.4;
+  ctx.beginPath(); ctx.roundRect(x,y,w,h,12); ctx.fill(); ctx.stroke();
+}
+function gauge(cx,cy,r,label,value,min,max,unit){
+  ctx.save();
+  ctx.fillStyle='#101a3d'; ctx.strokeStyle='#ffd27a'; ctx.lineWidth=2;
+  ctx.beginPath(); ctx.arc(cx,cy,r,0,7); ctx.fill(); ctx.stroke();
+  ctx.shadowColor='rgba(255,190,90,0.8)'; ctx.shadowBlur=12;
+  ctx.strokeStyle='rgba(255,210,122,0.35)';
+  ctx.beginPath(); ctx.arc(cx,cy,r-4,0,7); ctx.stroke(); ctx.shadowBlur=0;
+  for(let i=0;i<=10;i++){
+    const a=Math.PI*0.75 + i/10*Math.PI*1.5;
+    ctx.strokeStyle='#ffe9b8'; ctx.lineWidth=i%5?1.4:2.6;
+    ctx.beginPath();
+    ctx.moveTo(cx+Math.cos(a)*(r-9),cy+Math.sin(a)*(r-9));
+    ctx.lineTo(cx+Math.cos(a)*(r-16),cy+Math.sin(a)*(r-16)); ctx.stroke();
+  }
+  const a=Math.PI*0.75 + clamp((value-min)/(max-min),0,1)*Math.PI*1.5;
+  ctx.strokeStyle='#ff9d4d'; ctx.lineWidth=3.4; ctx.lineCap='round';
+  ctx.beginPath(); ctx.moveTo(cx,cy);
+  ctx.lineTo(cx+Math.cos(a)*(r-13),cy+Math.sin(a)*(r-13)); ctx.stroke();
+  ctx.fillStyle='#ffe9b8'; ctx.beginPath(); ctx.arc(cx,cy,4.4,0,7); ctx.fill();
+  ctx.textAlign='center'; ctx.fillStyle='#fff';
+  ctx.font=`800 ${Math.round(r*0.42)}px Trebuchet MS`;
+  ctx.fillText(Math.round(value),cx,cy+r*0.58);
+  ctx.fillStyle='#ffd27a'; ctx.font=`700 ${Math.round(r*0.26)}px Trebuchet MS`;
+  ctx.fillText(label+' '+unit,cx,cy+r*0.86);
+  ctx.restore();
+}
+function attitude(cx,cy,r){
+  ctx.save();
+  ctx.beginPath(); ctx.arc(cx,cy,r,0,7); ctx.clip();
+  ctx.translate(cx,cy); ctx.rotate(-G.roll*0.85);
+  const off=G.pitch*r*0.9;
+  ctx.fillStyle='#3f74c9'; ctx.fillRect(-r*1.6,-r*1.6+off,r*3.2,r*1.6);
+  ctx.fillStyle='#8a5a33'; ctx.fillRect(-r*1.6,off,r*3.2,r*1.6);
+  ctx.strokeStyle='#fff'; ctx.lineWidth=2;
+  ctx.beginPath(); ctx.moveTo(-r*1.6,off); ctx.lineTo(r*1.6,off); ctx.stroke();
+  ctx.restore();
+  ctx.strokeStyle='#ffd27a'; ctx.lineWidth=2;
+  ctx.beginPath(); ctx.arc(cx,cy,r,0,7); ctx.stroke();
+  ctx.strokeStyle='#ffe9a8'; ctx.lineWidth=3.4; ctx.lineCap='round';
+  ctx.beginPath();
+  ctx.moveTo(cx-r*0.55,cy); ctx.lineTo(cx-r*0.16,cy); ctx.lineTo(cx,cy+r*0.14);
+  ctx.lineTo(cx+r*0.16,cy); ctx.lineTo(cx+r*0.55,cy); ctx.stroke();
+  ctx.fillStyle='#ffd27a'; ctx.textAlign='center';
+  ctx.font='700 12px Trebuchet MS'; ctx.fillText('ATTITUDE',cx,cy+r*0.86);
+}
+function drawHUD(){
+  const knots = G.speed*1.94, feet = G.py*11;
+  /* compass tape */
+  panel(W/2-215,14,430,52);
+  ctx.save(); ctx.beginPath(); ctx.roundRect(W/2-215,14,430,52,12); ctx.clip();
+  ctx.textAlign='center';
+  for(let raw=Math.floor((G.heading-60)/5)*5; raw<=G.heading+60; raw+=5){
+    let hdg=((raw%360)+360)%360;
+    const x=W/2+(raw-G.heading)*3.4;
+    ctx.strokeStyle='rgba(255,233,184,0.8)'; ctx.lineWidth=hdg%30?1:2;
+    ctx.beginPath(); ctx.moveTo(x,52); ctx.lineTo(x,hdg%30?44:38); ctx.stroke();
+    if(hdg%30===0){
+      ctx.fillStyle='#ffe9b8'; ctx.font='800 16px Trebuchet MS';
+      ctx.fillText({0:'N',90:'E',180:'S',270:'W'}[hdg]||String(hdg).padStart(3,'0'),x,34);
+    }
+  }
+  ctx.restore();
+  ctx.fillStyle='#ff9d4d';
+  ctx.beginPath(); ctx.moveTo(W/2-9,66); ctx.lineTo(W/2+9,66); ctx.lineTo(W/2,54);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle='#fff'; ctx.font='900 19px Trebuchet MS'; ctx.textAlign='center';
+  ctx.fillText('HDG '+String(Math.round(G.heading)).padStart(3,'0')+'°',W/2,92);
+  /* score block, top left */
+  panel(16,14,238,104);
+  ctx.textAlign='left'; ctx.fillStyle='#ffd27a'; ctx.font='700 13px Trebuchet MS';
+  ctx.fillText('SCORE',34,40); ctx.fillText('RINGS',140,40);
+  ctx.fillStyle='#fff'; ctx.font='900 34px Trebuchet MS';
+  ctx.fillText(G.score,34,76);
+  ctx.fillText(G.ringsHit+'/'+COURSE_RINGS,140,76);
+  ctx.fillStyle=G.combo>1?'#5cffbe':'rgba(255,233,184,0.75)';
+  ctx.font='800 16px Trebuchet MS';
+  ctx.fillText(G.combo>1?('COMBO x'+G.combo):'thread rings to build a combo',34,102);
+  /* clock + hull, top right */
+  panel(W-254,14,238,104);
+  const mm=Math.floor(G.timeLeft/60), ss=String(Math.floor(G.timeLeft%60)).padStart(2,'0');
+  ctx.fillStyle='#ffd27a'; ctx.font='700 13px Trebuchet MS'; ctx.textAlign='left';
+  ctx.fillText('MORNING BELL',W-236,40);
+  ctx.fillStyle=G.timeLeft<20?'#ff8a7a':'#fff'; ctx.font='900 34px Trebuchet MS';
+  ctx.fillText(mm+':'+ss,W-236,76);
+  ctx.fillStyle='rgba(255,255,255,0.22)';
+  ctx.beginPath(); ctx.roundRect(W-236,88,202,13,6); ctx.fill();
+  ctx.fillStyle=G.hull>45?'#39e6a3':G.hull>22?'#ffb84d':'#ff6b6b';
+  ctx.beginPath(); ctx.roundRect(W-236,88,202*clamp(G.hull,0,100)/100,13,6); ctx.fill();
+  ctx.fillStyle='#0b1026'; ctx.font='800 11px Trebuchet MS';
+  ctx.fillText('HULL '+Math.round(G.hull)+'%',W-228,99);
+  /* speed & altitude tapes flanking the view */
+  for(const side of [-1,1]){
+    const x = side<0 ? 26 : W-92, val = side<0 ? knots : feet;
+    const stepv = side<0 ? 20 : 200, unit = side<0 ? 'KT' : 'FT';
+    panel(x,H*0.3,66,H*0.34);
+    ctx.save(); ctx.beginPath(); ctx.roundRect(x,H*0.3,66,H*0.34,12); ctx.clip();
+    ctx.textAlign='center';
+    for(let k=-4;k<=4;k++){
+      const v=Math.round((val+k*stepv)/stepv)*stepv;
+      const y=H*0.47-(v-val)*(side<0?1.5:0.15);
+      ctx.strokeStyle='rgba(255,233,184,0.65)';
+      ctx.beginPath(); ctx.moveTo(x+8,y); ctx.lineTo(x+22,y); ctx.stroke();
+      ctx.fillStyle='#ffe9b8'; ctx.font='700 13px Trebuchet MS';
+      ctx.fillText(v,x+44,y+4);
+    }
+    ctx.restore();
+    ctx.fillStyle='#ff9d4d';
+    ctx.beginPath();
+    const ax=side<0?x+66:x, dir=side<0?1:-1;
+    ctx.moveTo(ax,H*0.47-9); ctx.lineTo(ax,H*0.47+9); ctx.lineTo(ax+dir*12,H*0.47);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle='#fff'; ctx.font='900 17px Trebuchet MS'; ctx.textAlign='center';
+    ctx.fillText(Math.round(val)+' '+unit,x+33,H*0.3-10);
+    ctx.fillStyle='#ffd27a'; ctx.font='700 12px Trebuchet MS';
+    ctx.fillText(side<0?'AIRSPEED':'ALTITUDE',x+33,H*0.64+24);
+  }
+  /* lit instrument cluster along the bottom */
+  const gy=H-104, gr=54;
+  panel(W/2-268,H-170,536,128);
+  gauge(W/2-178,gy,gr,'SPEED',knots,0,220,'KT');
+  attitude(W/2,gy,gr);
+  gauge(W/2+178,gy,gr,'ALT',feet,0,2800,'FT');
+  /* throttle lever */
+  ctx.fillStyle='rgba(255,255,255,0.2)';
+  ctx.beginPath(); ctx.roundRect(W/2+238,H-156,14,96,7); ctx.fill();
+  ctx.fillStyle='#ffb84d';
+  const thY=H-60-G.throttle*96;
+  ctx.beginPath(); ctx.roundRect(W/2+232,thY-9,26,18,6); ctx.fill();
+  ctx.fillStyle='#ffd27a'; ctx.font='700 11px Trebuchet MS'; ctx.textAlign='center';
+  ctx.fillText('THR',W/2+245,H-162);
+  if(G.mode==='paused'){
+    ctx.fillStyle='rgba(6,8,28,0.55)'; ctx.fillRect(0,0,W,H);
+    ctx.fillStyle='#ffe9b8'; ctx.font='900 54px Trebuchet MS'; ctx.textAlign='center';
+    ctx.fillText('PAUSED',W/2,H/2);
+    ctx.font='600 19px Trebuchet MS'; ctx.fillStyle='#fff';
+    ctx.fillText('Press P to keep flying',W/2,H/2+42);
+  }
+  if(G.flash>0){
+    ctx.fillStyle=`rgba(120,255,200,${G.flash*0.13})`; ctx.fillRect(0,0,W,H);
+  }
+  /* vignette */
+  const vg=ctx.createRadialGradient(W/2,H/2,H*0.42,W/2,H/2,H*0.95);
+  vg.addColorStop(0,'rgba(0,0,0,0)'); vg.addColorStop(1,'rgba(5,6,24,0.42)');
+  ctx.fillStyle=vg; ctx.fillRect(0,0,W,H);
+}
+
+/* ---------- scene presets for screenshots / demo ---------- */
+function applyScene(name){
+  if(name==='flight' || name==='ring' || name==='win'){
+    resetFlight(); G.mode='flying';
+    document.getElementById('title').classList.add('hidden');
+    document.getElementById('hint').classList.remove('hidden');
+    if(name==='flight'){
+      const ring=G.course.rings[2];
+      G.pz=ring.z-300; G.px=ring.x-26; G.py=ring.y+4; G.roll=-0.36;
+      G.stagedBank=-0.38; G.stagedPitch=0.12; G.score=640;
+      G.ringsHit=2; G.combo=2; G.timeLeft=78; G.throttle=0.78;
+      G.course.rings[0].taken=true; G.course.rings[1].taken=true;
+    }
+    if(name==='ring'){
+      const ring=G.course.rings[4];
+      G.pz=ring.z-170; G.px=ring.x-18; G.py=ring.y+7; G.roll=0.52;
+      G.stagedBank=0.55; G.stagedPitch=0.1;
+      G.score=1480; G.ringsHit=4; G.combo=4; G.timeLeft=61; G.throttle=0.86;
+      G.course.rings.slice(0,4).forEach(r=>r.taken=true);
+    }
+    if(name==='win'){
+      G.pz=G.course.finishZ-620; G.py=126; G.roll=-0.2;
+      G.score=2960; G.ringsHit=COURSE_RINGS; G.combo=9; G.bestCombo=11;
+      G.timeLeft=23; G.hull=86;
+      G.course.rings.forEach(r=>r.taken=true);
+      endFlight(true,'rings');
+    }
+  }
+}
+
+/* ---------- main loop ---------- */
+let last=performance.now();
+function frame(now){
+  const dt=clamp((now-last)/1000,0,0.05); last=now;
+  if(G.mode!=='paused') step(dt);
+  ctx.save();
+  if(G.shake>0) ctx.translate((Math.random()-0.5)*14*G.shake,(Math.random()-0.5)*10*G.shake);
+  drawSky(); drawTerrain(); drawMesasAndClouds(); drawBirds(); drawRings(); drawPlane();
+  ctx.restore();
+  if(G.mode!=='title') drawHUD();
+  requestAnimationFrame(frame);
+}
+applyScene(new URLSearchParams(location.search).get('scene')||'');
+requestAnimationFrame(frame);
+/* small handle for automated play-tests */
+window.DawnPatrol={ G, startFlight, step, COURSE_RINGS };
+</script>
+</body>
+</html>
